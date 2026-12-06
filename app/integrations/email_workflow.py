@@ -6,7 +6,7 @@ from app.integrations.gmail import (
     create_reply_draft
 )
 
-
+from app.meeting_workflow import prepare_meeting
 def process_inbox(limit=5):
 
     emails = fetch_emails(limit=limit)
@@ -34,15 +34,35 @@ def process_inbox(limit=5):
             for action in result.actions
         )
 
+        meeting = None
+        reply = result.analysis.suggested_reply
+
+        if (
+            result.status != "already_processed"
+            and result.analysis.intent == "meeting_request"
+            and any(
+                action.action_type == "check_calendar"
+                for action in result.actions
+            )
+        ):
+
+            meeting = prepare_meeting(
+                message,
+                result.analysis
+            )
+
+            output["meeting"] = meeting
+            reply = meeting["reply"]
+
         if (
             result.status != "already_processed"
             and should_draft
-            and result.analysis.suggested_reply.strip()
+            and reply.strip()
         ):
 
             output["draft"] = create_reply_draft(
                 email,
-                result.analysis.suggested_reply
+                reply
             )
 
         results.append(output)

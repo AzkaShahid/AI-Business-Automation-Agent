@@ -10,6 +10,28 @@ from app.schemas import (
     AgentResult
 )
 
+import os
+
+from fastapi import Request
+from fastapi.responses import PlainTextResponse
+
+from app.approvals import (
+    initialize_approvals,
+    get_approvals,
+    resolve_approval
+)
+
+from app.integrations.whatsapp import (
+    parse_whatsapp_messages,
+    verify_signature
+)
+
+from app.automation import (
+    process_whatsapp,
+    run_business_automation
+)
+
+from app.followups import get_due_followups
 from app.agent import process_message
 
 from pydantic import BaseModel
@@ -30,6 +52,7 @@ from app.database import (
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     initialize_database()
+    initialize_approvals()
     yield
 
 
@@ -146,3 +169,127 @@ def book_meeting(request: MeetingRequest):
             status_code=400,
             detail=str(exc)
         )
+        
+class ApprovalDecision(BaseModel):
+
+    approved: bool
+
+
+@app.get("/api/approvals")
+def list_approvals(status: str = None):
+
+    return get_approvals(status)
+
+
+@app.post("/api/approvals/{approval_id}/resolve")
+def decide_approval(
+    approval_id: str,
+    decision: ApprovalDecision
+):
+
+    try:
+
+        return resolve_approval(
+            approval_id,
+            decision.approved
+        )
+
+    except ValueError as exc:
+
+        raise HTTPException(
+            status_code=400,
+            detail=str(exc)
+        )
+
+
+@app.get("/api/followups")
+def followups(days: int = 3):
+
+    if not 1 <= days <= 90:
+
+        raise HTTPException(
+            status_code=400,
+            detail="Days must be between 1 and 90."
+        )
+
+    return get_due_followups(days)
+
+
+@app.post("/api/automation/run")
+def automation_run():
+
+    return run_business_automation()
+
+
+@app.get("/api/whatsapp/webhook")
+def verify_whatsapp_webhook(request: Request):
+
+    params = request.query_params
+
+    token = params.get("hub.verify_token")
+
+    if (
+        params.get("hub.mode") == "subscribe"
+        and token == os.environ["WHATSAPP_VERIFY_TOKEN"]
+    ):
+
+        return PlainTextResponse(
+            params.get("hub.challenge", "")
+        )
+
+    raise HTTPException(
+        status_code=403,
+        detail="Verification failed."
+    )
+
+
+@app.post("/api/whatsapp/webhook")
+async def receive_whatsapp_webhook(request: Request):
+
+    body = await request.body()
+
+    signature = request.headers.get(
+        "X-Hub-Signature-256"
+    )
+
+    if not verify_signature(body, signature):
+
+        raise HTTPException(
+            status_code=403,
+            detail="Invalid signature."
+        )
+
+    payload = await request.json()
+
+    messages = parse_whatsapp_messages(payload)
+
+    from starlette.concurrency import run_in_threadpool
+
+    results = []
+
+    for message in messages:
+
+        result = await run_in_threadpool(
+            process_whatsapp,
+            message
+        )
+
+        results.append(result)
+
+    return {
+        "processed": len(results),
+        "results": results
+    }
+
+
+@app.post("/api/whatsapp/test")
+def test_whatsapp_message(message: IncomingMessage):
+
+    if message.channel != "whatsapp":
+
+        raise HTTPException(
+            status_code=400,
+            detail="WhatsApp channel required."
+        )
+
+    return process_whatsapp(message)
