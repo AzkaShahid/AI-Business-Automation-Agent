@@ -8,6 +8,8 @@ from dotenv import load_dotenv
 
 from app.schemas import IncomingMessage
 
+import os
+from uuid import uuid4
 
 load_dotenv()
 
@@ -29,7 +31,23 @@ def verify_signature(body, signature):
 
 
 def send_whatsapp_message(recipient, text):
+    mode = os.getenv(
+        "WHATSAPP_MODE", "simulation"
+    ).strip().lower()
 
+    if mode == "simulation":
+        return {
+            "status": "simulated",
+            "message_id": f"SIM-{uuid4().hex}",
+            "recipient": recipient,
+            "text": text,
+            "delivery_confirmed": False,
+            "mode": "simulation",
+        }
+
+    if mode != "live":
+        raise ValueError("Invalid WhatsApp mode")
+    
     token = os.environ["WHATSAPP_ACCESS_TOKEN"]
     phone_id = os.environ["WHATSAPP_PHONE_NUMBER_ID"]
     version = os.environ["WHATSAPP_GRAPH_VERSION"]

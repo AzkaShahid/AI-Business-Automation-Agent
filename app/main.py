@@ -47,7 +47,7 @@ from app.database import (
     get_leads,
     get_communications
 )
-
+from fastapi.middleware.cors import CORSMiddleware
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
@@ -61,7 +61,16 @@ app = FastAPI(
     version="1.0.0",
     lifespan=lifespan
 )
-
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=[
+        "http://localhost:5173",
+        "http://127.0.0.1:5173",
+    ],
+    allow_credentials=False,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
 
 @app.get("/health")
 def health():
@@ -293,3 +302,33 @@ def test_whatsapp_message(message: IncomingMessage):
         )
 
     return process_whatsapp(message)
+@app.get("/api/integrations/status")
+def integration_status():
+    return {
+        "gmail": {
+            "mode": "live",
+            "credentials_present": os.path.exists(
+                "credentials.json"
+            ),
+            "token_present": os.path.exists("token.json"),
+        },
+        "calendar": {
+            "mode": "live",
+            "token_present": os.path.exists("token.json"),
+        },
+        "whatsapp": {
+            "mode": os.getenv(
+                "WHATSAPP_MODE", "simulation"
+            ),
+        },
+        "n8n": {
+            "mode": "local",
+            "endpoint": "/api/automation/run",
+        },
+        "ai": {
+            "provider": "Ollama",
+            "model": os.getenv(
+                "OLLAMA_MODEL", "qwen3:4b"
+            ),
+        },
+    }

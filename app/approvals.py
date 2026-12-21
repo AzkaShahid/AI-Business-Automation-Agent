@@ -144,7 +144,7 @@ def resolve_approval(approval_id, approved):
 
         status = (
             "completed"
-            if result["status"] in ["sent", "booked"]
+            if result["status"] in ["sent", "booked", "simulated"]
             else "blocked"
         )
 
